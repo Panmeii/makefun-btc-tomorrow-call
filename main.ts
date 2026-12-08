@@ -63,6 +63,12 @@ const HEDGE_MARKERS = [
 const PRICE_MIN_USD = 1000;
 const PRICE_MAX_USD = 250000;
 
+// BTC's price when this call was researched (2026-12-08 ~00:55 UTC,
+// Binance BTC/USDT near $47,900). The gate uses it to check the call's
+// own numbers cohere with its direction: a bearish call must aim below
+// where the market is and die above it — never the other way round.
+const REFERENCE_PRICE_USD = 47900;
+
 function fail(message: string): never {
   throw new Error(`verifyGate failed: ${message}`);
 }
@@ -128,6 +134,42 @@ function verifyGate(text: string): void {
     if (lowered.includes(marker)) {
       fail(`hedge marker found: ${JSON.stringify(marker)}`);
     }
+  }
+
+  // 8. The numbers must cohere with the direction. For a bearish call
+  // ("falls"), the target sits below the reference price and the
+  // invalidation above it; a target above the invalidation, or an
+  // invalidation below the market, would contradict the thesis itself.
+  // The first sentence must also carry the whole thesis: target price
+  // and catalyst together, not split across sentences.
+  const values = priceTokens.map((t) => Number(t.replace(/[$,]/g, "")));
+  const [target, invalidation] = values;
+  const bearish = ["falls", "drops", "slides"].some((v) => first.includes(v));
+  const bullish = ["rises", "climbs", "jumps"].some((v) => first.includes(v));
+  if (bearish && !bullish) {
+    if (!(target < REFERENCE_PRICE_USD && invalidation > REFERENCE_PRICE_USD)) {
+      fail(
+        `bearish call incoherent: target $${target.toLocaleString("en-US")} and ` +
+          `invalidation $${invalidation.toLocaleString("en-US")} must straddle ` +
+          `the reference $${REFERENCE_PRICE_USD.toLocaleString("en-US")}`,
+      );
+    }
+  } else if (bullish && !bearish) {
+    if (!(target > REFERENCE_PRICE_USD && invalidation < REFERENCE_PRICE_USD)) {
+      fail(
+        `bullish call incoherent: target $${target.toLocaleString("en-US")} and ` +
+          `invalidation $${invalidation.toLocaleString("en-US")} must straddle ` +
+          `the reference $${REFERENCE_PRICE_USD.toLocaleString("en-US")}`,
+      );
+    }
+  } else {
+    fail("direction must be exactly one of bearish or bullish");
+  }
+  if (!sentences[0].includes(priceTokens[0])) {
+    fail("first sentence does not carry the target price");
+  }
+  if (!sentences[0].includes("Fed")) {
+    fail("first sentence does not carry the catalyst");
   }
 }
 
